@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>YouTube Cleaner Stats</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon48.png" alt="" width="32" height="32">
+      <div>
+        <h1>YouTube Cleaner</h1>
+        <p id="date-label">Today</p>
+      </div>
+    </header>
+
+    <main>
+      <section class="stat-card" aria-labelledby="shorts-title">
+        <h2 id="shorts-title">Hidden Shorts</h2>
+        <div class="stat-row">
+          <span>All time</span>
+          <strong id="shorts-total">0</strong>
+        </div>
+        <div class="stat-row">
+          <span>Today</span>
+          <strong id="shorts-today">0</strong>
+        </div>
+      </section>
+
+      <section class="stat-card" aria-labelledby="comments-title">
+        <h2 id="comments-title">Hidden Fake Comments</h2>
+        <div class="stat-row">
+          <span>All time</span>
+          <strong id="comments-total">0</strong>
+        </div>
+        <div class="stat-row">
+          <span>Today</span>
+          <strong id="comments-today">0</strong>
+        </div>
+      </section>
+
+      <section class="stat-card" aria-labelledby="watch-title">
+        <h2 id="watch-title">Video Watch Time</h2>
+        <div class="watch-header" aria-hidden="true">
+          <span></span>
+          <span>Active</span>
+          <span>Passive</span>
+        </div>
+        <div class="watch-row">
+          <span>Today</span>
+          <strong id="watch-today-active">0:00</strong>
+          <strong id="watch-today-passive">0:00</strong>
+        </div>
+        <div class="watch-row">
+          <span>This week</span>
+          <strong id="watch-week-active">0:00</strong>
+          <strong id="watch-week-passive">0:00</strong>
+        </div>
+        <div class="watch-row">
+          <span>This month</span>
+          <strong id="watch-month-active">0:00</strong>
+          <strong id="watch-month-passive">0:00</strong>
+        </div>
+        <div class="watch-row">
+          <span>All time</span>
+          <strong id="watch-total-active">0:00</strong>
+          <strong id="watch-total-passive">0:00</strong>
+        </div>
+      </section>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

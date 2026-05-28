@@ -1,0 +1,463 @@
+const EXTENSION_CLASS = "yt-cleaner-hidden";
+const COUNTER_ID = "yt-cleaner-fake-comment-counter";
+const FOUR_DIGIT_HANDLE_PATTERN = /^@.+\d{4}$/;
+const STATS_KEY = "ytCleanerStats";
+
+let scheduled = false;
+let pendingShortsCount = 0;
+let pendingFakeCommentCount = 0;
+let pendingActiveWatchSeconds = 0;
+let pendingPassiveWatchSeconds = 0;
+let statsFlushTimer = null;
+let lastWatchSnapshot = null;
+
+const shortsContainerSelectors = [
+  "ytd-reel-shelf-renderer",
+  "ytd-rich-shelf-renderer",
+  "ytd-shorts",
+  "ytd-video-renderer",
+  "ytd-grid-video-renderer",
+  "ytd-rich-item-renderer",
+  "yt-lockup-view-model",
+  "ytd-guide-entry-renderer",
+  "ytd-mini-guide-entry-renderer"
+];
+
+function normalizeText(text) {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function getTodayKey() {
+  return new Date().toLocaleDateString("en-CA");
+}
+
+function getWeekKey() {
+  const date = new Date();
+  const day = date.getDay() || 7;
+  date.setDate(date.getDate() - day + 1);
+  return date.toLocaleDateString("en-CA");
+}
+
+function getMonthKey() {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function createWatchTimeStats() {
+  return {
+    total: {
+      activeSeconds: 0,
+      passiveSeconds: 0
+    },
+    today: {
+      activeSeconds: 0,
+      passiveSeconds: 0
+    },
+    week: {
+      activeSeconds: 0,
+      passiveSeconds: 0
+    },
+    month: {
+      activeSeconds: 0,
+      passiveSeconds: 0
+    }
+  };
+}
+
+function mergeWatchTimeStats(watchTime) {
+  const emptyWatchTime = createWatchTimeStats();
+
+  return {
+    total: {
+      ...emptyWatchTime.total,
+      ...watchTime?.total
+    },
+    today: {
+      ...emptyWatchTime.today,
+      ...watchTime?.today
+    },
+    week: {
+      ...emptyWatchTime.week,
+      ...watchTime?.week
+    },
+    month: {
+      ...emptyWatchTime.month,
+      ...watchTime?.month
+    }
+  };
+}
+
+function createEmptyStats() {
+  return {
+    shorts: {
+      total: 0,
+      today: 0
+    },
+    fakeComments: {
+      total: 0,
+      today: 0
+    },
+    watchTime: createWatchTimeStats(),
+    todayKey: getTodayKey(),
+    weekKey: getWeekKey(),
+    monthKey: getMonthKey()
+  };
+}
+
+function normalizeStats(stats) {
+  const emptyStats = createEmptyStats();
+  const nextStats = {
+    ...emptyStats,
+    ...stats,
+    shorts: {
+      ...emptyStats.shorts,
+      ...stats?.shorts
+    },
+    fakeComments: {
+      ...emptyStats.fakeComments,
+      ...stats?.fakeComments
+    },
+    watchTime: mergeWatchTimeStats(stats?.watchTime)
+  };
+
+  if (nextStats.todayKey !== emptyStats.todayKey) {
+    nextStats.todayKey = emptyStats.todayKey;
+    nextStats.shorts.today = 0;
+    nextStats.fakeComments.today = 0;
+    nextStats.watchTime.today = {
+      activeSeconds: 0,
+      passiveSeconds: 0
+    };
+  }
+
+  if (nextStats.weekKey !== emptyStats.weekKey) {
+    nextStats.weekKey = emptyStats.weekKey;
+    nextStats.watchTime.week = {
+      activeSeconds: 0,
+      passiveSeconds: 0
+    };
+  }
+
+  if (nextStats.monthKey !== emptyStats.monthKey) {
+    nextStats.monthKey = emptyStats.monthKey;
+    nextStats.watchTime.month = {
+      activeSeconds: 0,
+      passiveSeconds: 0
+    };
+  }
+
+  return nextStats;
+}
+
+function queueStatsUpdate({ shorts = 0, fakeComments = 0, activeWatchSeconds = 0, passiveWatchSeconds = 0 }) {
+  if (
+    typeof chrome === "undefined" ||
+    !chrome.storage?.local ||
+    (shorts === 0 && fakeComments === 0 && activeWatchSeconds === 0 && passiveWatchSeconds === 0)
+  ) {
+    return;
+  }
+
+  pendingShortsCount += shorts;
+  pendingFakeCommentCount += fakeComments;
+  pendingActiveWatchSeconds += activeWatchSeconds;
+  pendingPassiveWatchSeconds += passiveWatchSeconds;
+
+  if (statsFlushTimer) {
+    return;
+  }
+
+  statsFlushTimer = window.setTimeout(flushStatsUpdate, 5000);
+}
+
+function flushStatsUpdate() {
+  const shorts = pendingShortsCount;
+  const fakeComments = pendingFakeCommentCount;
+  const activeWatchSeconds = Math.round(pendingActiveWatchSeconds);
+  const passiveWatchSeconds = Math.round(pendingPassiveWatchSeconds);
+
+  pendingShortsCount = 0;
+  pendingFakeCommentCount = 0;
+  pendingActiveWatchSeconds = 0;
+  pendingPassiveWatchSeconds = 0;
+  statsFlushTimer = null;
+
+  if (shorts === 0 && fakeComments === 0 && activeWatchSeconds === 0 && passiveWatchSeconds === 0) {
+    return;
+  }
+
+  chrome.storage.local.get(STATS_KEY, (stored) => {
+    const stats = normalizeStats(stored[STATS_KEY]);
+
+    stats.shorts.total += shorts;
+    stats.shorts.today += shorts;
+    stats.fakeComments.total += fakeComments;
+    stats.fakeComments.today += fakeComments;
+    stats.watchTime.total.activeSeconds += activeWatchSeconds;
+    stats.watchTime.today.activeSeconds += activeWatchSeconds;
+    stats.watchTime.week.activeSeconds += activeWatchSeconds;
+    stats.watchTime.month.activeSeconds += activeWatchSeconds;
+    stats.watchTime.total.passiveSeconds += passiveWatchSeconds;
+    stats.watchTime.today.passiveSeconds += passiveWatchSeconds;
+    stats.watchTime.week.passiveSeconds += passiveWatchSeconds;
+    stats.watchTime.month.passiveSeconds += passiveWatchSeconds;
+
+    chrome.storage.local.set({
+      [STATS_KEY]: stats
+    });
+  });
+}
+
+function flushQueuedStatsNow() {
+  if (!statsFlushTimer) {
+    return;
+  }
+
+  window.clearTimeout(statsFlushTimer);
+  flushStatsUpdate();
+}
+
+function getClosestContainer(element, selectors) {
+  for (const selector of selectors) {
+    const container = element.closest(selector);
+    if (container) {
+      return container;
+    }
+  }
+
+  return null;
+}
+
+function hasShortsLabel(element) {
+  const visibleText = normalizeText(element.textContent || "").toLowerCase();
+  return visibleText === "shorts" || visibleText.startsWith("shorts ");
+}
+
+function hideShortsSurfaces() {
+  const shortsLinks = document.querySelectorAll('a[href*="/shorts"]');
+  let hiddenCount = 0;
+
+  for (const link of shortsLinks) {
+    const container = getClosestContainer(link, shortsContainerSelectors);
+    if (container && !container.classList.contains(EXTENSION_CLASS)) {
+      container.classList.add(EXTENSION_CLASS);
+      hiddenCount += 1;
+    }
+  }
+
+  const possibleShortsShelves = document.querySelectorAll(
+    "ytd-rich-shelf-renderer, ytd-reel-shelf-renderer, ytd-shelf-renderer"
+  );
+
+  for (const shelf of possibleShortsShelves) {
+    if (
+      !shelf.classList.contains(EXTENSION_CLASS) &&
+      (hasShortsLabel(shelf) || shelf.querySelector('a[href*="/shorts"]'))
+    ) {
+      shelf.classList.add(EXTENSION_CLASS);
+      hiddenCount += 1;
+    }
+  }
+
+  queueStatsUpdate({
+    shorts: hiddenCount
+  });
+}
+
+function getCommentHandle(comment) {
+  const authorLink = comment.querySelector('a[href^="/@"]');
+
+  if (authorLink) {
+    const handleFromHref = authorLink.getAttribute("href")?.match(/^\/(@[^/?#]+)/)?.[1];
+    if (handleFromHref) {
+      return handleFromHref;
+    }
+  }
+
+  const authorText = comment.querySelector("#author-text, #author-text span");
+  return normalizeText(authorText?.textContent || "");
+}
+
+function isFakeProfileComment(comment) {
+  const handle = getCommentHandle(comment);
+  return FOUR_DIGIT_HANDLE_PATTERN.test(handle);
+}
+
+function getCommentElements() {
+  const commentThreads = document.querySelectorAll("ytd-comment-thread-renderer");
+  if (commentThreads.length > 0) {
+    return commentThreads;
+  }
+
+  return document.querySelectorAll("ytd-comment-view-model");
+}
+
+function getCommentsRoot() {
+  return document.querySelector("ytd-comments#comments") || document.querySelector("#comments");
+}
+
+function getCounterAnchor() {
+  return (
+    document.querySelector("ytd-watch-metadata #bottom-row") ||
+    document.querySelector("ytd-watch-metadata") ||
+    document.querySelector("#above-the-fold") ||
+    getCommentsRoot()
+  );
+}
+
+function ensureCounter() {
+  let counter = document.getElementById(COUNTER_ID);
+
+  if (counter) {
+    return counter;
+  }
+
+  const anchor = getCounterAnchor();
+  if (!anchor) {
+    return null;
+  }
+
+  counter = document.createElement("div");
+  counter.id = COUNTER_ID;
+  counter.setAttribute("role", "status");
+  counter.setAttribute("aria-live", "polite");
+  anchor.insertAdjacentElement("afterend", counter);
+  return counter;
+}
+
+function updateCounter(hiddenCount) {
+  const counter = ensureCounter();
+  if (!counter) {
+    return;
+  }
+
+  const message = `${hiddenCount} fake profile comment${hiddenCount === 1 ? "" : "s"} hidden`;
+  const hidden = !window.location.pathname.startsWith("/watch");
+
+  if (counter.textContent !== message) {
+    counter.textContent = message;
+  }
+
+  if (counter.hidden !== hidden) {
+    counter.hidden = hidden;
+  }
+}
+
+function hideFakeProfileComments() {
+  let currentHiddenCount = 0;
+  let newlyHiddenCount = 0;
+
+  for (const comment of getCommentElements()) {
+    if (isFakeProfileComment(comment)) {
+      if (!comment.classList.contains(EXTENSION_CLASS)) {
+        newlyHiddenCount += 1;
+      }
+
+      comment.classList.add(EXTENSION_CLASS);
+      currentHiddenCount += 1;
+    } else {
+      comment.classList.remove(EXTENSION_CLASS);
+    }
+  }
+
+  queueStatsUpdate({
+    fakeComments: newlyHiddenCount
+  });
+  updateCounter(currentHiddenCount);
+}
+
+function getCurrentVideo() {
+  return document.querySelector("video.html5-main-video") || document.querySelector("video");
+}
+
+function getVideoKey(video) {
+  return `${window.location.href}|${video.currentSrc || video.src || "video"}`;
+}
+
+function isVideoPlaying(video) {
+  return video && !video.paused && !video.ended && video.readyState >= 2;
+}
+
+function shouldTrackWatchTime(video) {
+  return (
+    window.location.pathname.startsWith("/watch") &&
+    !document.querySelector(".ad-showing") &&
+    isVideoPlaying(video)
+  );
+}
+
+function createWatchSnapshot(video) {
+  if (!video) {
+    return null;
+  }
+
+  return {
+    hidden: document.hidden,
+    time: video.currentTime,
+    videoKey: getVideoKey(video)
+  };
+}
+
+function recordWatchTime() {
+  const video = getCurrentVideo();
+  const currentSnapshot = createWatchSnapshot(video);
+
+  if (!currentSnapshot || !lastWatchSnapshot || currentSnapshot.videoKey !== lastWatchSnapshot.videoKey) {
+    lastWatchSnapshot = currentSnapshot;
+    return;
+  }
+
+  const elapsedSeconds = currentSnapshot.time - lastWatchSnapshot.time;
+
+  if (elapsedSeconds > 0 && elapsedSeconds < 3600 && shouldTrackWatchTime(video)) {
+    queueStatsUpdate({
+      activeWatchSeconds: lastWatchSnapshot.hidden ? 0 : elapsedSeconds,
+      passiveWatchSeconds: lastWatchSnapshot.hidden ? elapsedSeconds : 0
+    });
+  }
+
+  lastWatchSnapshot = currentSnapshot;
+}
+
+function resetWatchTimer() {
+  recordWatchTime();
+  flushQueuedStatsNow();
+  lastWatchSnapshot = createWatchSnapshot(getCurrentVideo());
+}
+
+function runCleanup() {
+  scheduled = false;
+  hideShortsSurfaces();
+  hideFakeProfileComments();
+  recordWatchTime();
+}
+
+function scheduleCleanup() {
+  if (scheduled) {
+    return;
+  }
+
+  scheduled = true;
+  window.requestAnimationFrame(runCleanup);
+}
+
+const observer = new MutationObserver(scheduleCleanup);
+
+observer.observe(document.documentElement, {
+  childList: true,
+  subtree: true
+});
+
+window.addEventListener("yt-navigate-finish", scheduleCleanup);
+window.addEventListener("yt-navigate-finish", resetWatchTimer);
+window.addEventListener("popstate", scheduleCleanup);
+window.addEventListener("popstate", resetWatchTimer);
+window.addEventListener("pagehide", () => {
+  recordWatchTime();
+  flushQueuedStatsNow();
+});
+document.addEventListener("visibilitychange", resetWatchTimer);
+
+window.setInterval(recordWatchTime, 1000);
+
+scheduleCleanup();

@@ -1,0 +1,21 @@
+.yt-cleaner-hidden {
+  display: none !important;
+}
+
+#yt-cleaner-fake-comment-counter {
+  box-sizing: border-box;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 0, 0, 0.08);
+  color: var(--yt-spec-text-primary, #0f0f0f);
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+html[dark] #yt-cleaner-fake-comment-counter,
+[dark] #yt-cleaner-fake-comment-counter {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--yt-spec-text-primary, #f1f1f1);
+}
