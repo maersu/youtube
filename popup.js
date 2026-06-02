@@ -66,6 +66,10 @@ function createEmptyStats() {
       total: 0,
       today: 0
     },
+    shortVideos: {
+      total: 0,
+      today: 0
+    },
     fakeComments: {
       total: 0,
       today: 0
@@ -86,6 +90,10 @@ function normalizeStats(stats) {
       ...emptyStats.shorts,
       ...stats?.shorts
     },
+    shortVideos: {
+      ...emptyStats.shortVideos,
+      ...stats?.shortVideos
+    },
     fakeComments: {
       ...emptyStats.fakeComments,
       ...stats?.fakeComments
@@ -96,6 +104,7 @@ function normalizeStats(stats) {
   if (nextStats.todayKey !== emptyStats.todayKey) {
     nextStats.todayKey = emptyStats.todayKey;
     nextStats.shorts.today = 0;
+    nextStats.shortVideos.today = 0;
     nextStats.fakeComments.today = 0;
     nextStats.watchTime.today = {
       activeSeconds: 0,
@@ -145,6 +154,8 @@ function renderWatchPeriod(period, prefix) {
 function renderStats(stats) {
   setText("shorts-total", formatNumber(stats.shorts.total));
   setText("shorts-today", formatNumber(stats.shorts.today));
+  setText("short-videos-total", formatNumber(stats.shortVideos.total));
+  setText("short-videos-today", formatNumber(stats.shortVideos.today));
   setText("comments-total", formatNumber(stats.fakeComments.total));
   setText("comments-today", formatNumber(stats.fakeComments.today));
   renderWatchPeriod(stats.watchTime.today, "watch-today");

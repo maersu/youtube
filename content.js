@@ -2,9 +2,11 @@ const EXTENSION_CLASS = "yt-cleaner-hidden";
 const COUNTER_ID = "yt-cleaner-fake-comment-counter";
 const FOUR_DIGIT_HANDLE_PATTERN = /^@.+\d{4}$/;
 const STATS_KEY = "ytCleanerStats";
+const MIN_VIDEO_SECONDS = 15 * 60;
 
 let scheduled = false;
 let pendingShortsCount = 0;
+let pendingShortVideosCount = 0;
 let pendingFakeCommentCount = 0;
 let pendingActiveWatchSeconds = 0;
 let pendingPassiveWatchSeconds = 0;
@@ -21,6 +23,16 @@ const shortsContainerSelectors = [
   "yt-lockup-view-model",
   "ytd-guide-entry-renderer",
   "ytd-mini-guide-entry-renderer"
+];
+
+const videoContainerSelectors = [
+  "ytd-rich-item-renderer",
+  "ytd-video-renderer",
+  "ytd-grid-video-renderer",
+  "ytd-compact-video-renderer",
+  "ytd-playlist-video-renderer",
+  "ytd-reel-item-renderer",
+  "yt-lockup-view-model"
 ];
 
 function normalizeText(text) {
@@ -93,6 +105,10 @@ function createEmptyStats() {
       total: 0,
       today: 0
     },
+    shortVideos: {
+      total: 0,
+      today: 0
+    },
     fakeComments: {
       total: 0,
       today: 0
@@ -113,6 +129,10 @@ function normalizeStats(stats) {
       ...emptyStats.shorts,
       ...stats?.shorts
     },
+    shortVideos: {
+      ...emptyStats.shortVideos,
+      ...stats?.shortVideos
+    },
     fakeComments: {
       ...emptyStats.fakeComments,
       ...stats?.fakeComments
@@ -123,6 +143,7 @@ function normalizeStats(stats) {
   if (nextStats.todayKey !== emptyStats.todayKey) {
     nextStats.todayKey = emptyStats.todayKey;
     nextStats.shorts.today = 0;
+    nextStats.shortVideos.today = 0;
     nextStats.fakeComments.today = 0;
     nextStats.watchTime.today = {
       activeSeconds: 0,
@@ -149,16 +170,27 @@ function normalizeStats(stats) {
   return nextStats;
 }
 
-function queueStatsUpdate({ shorts = 0, fakeComments = 0, activeWatchSeconds = 0, passiveWatchSeconds = 0 }) {
+function queueStatsUpdate({
+  shorts = 0,
+  shortVideos = 0,
+  fakeComments = 0,
+  activeWatchSeconds = 0,
+  passiveWatchSeconds = 0
+}) {
   if (
     typeof chrome === "undefined" ||
     !chrome.storage?.local ||
-    (shorts === 0 && fakeComments === 0 && activeWatchSeconds === 0 && passiveWatchSeconds === 0)
+    (shorts === 0 &&
+      shortVideos === 0 &&
+      fakeComments === 0 &&
+      activeWatchSeconds === 0 &&
+      passiveWatchSeconds === 0)
   ) {
     return;
   }
 
   pendingShortsCount += shorts;
+  pendingShortVideosCount += shortVideos;
   pendingFakeCommentCount += fakeComments;
   pendingActiveWatchSeconds += activeWatchSeconds;
   pendingPassiveWatchSeconds += passiveWatchSeconds;
@@ -172,17 +204,25 @@ function queueStatsUpdate({ shorts = 0, fakeComments = 0, activeWatchSeconds = 0
 
 function flushStatsUpdate() {
   const shorts = pendingShortsCount;
+  const shortVideos = pendingShortVideosCount;
   const fakeComments = pendingFakeCommentCount;
   const activeWatchSeconds = Math.round(pendingActiveWatchSeconds);
   const passiveWatchSeconds = Math.round(pendingPassiveWatchSeconds);
 
   pendingShortsCount = 0;
+  pendingShortVideosCount = 0;
   pendingFakeCommentCount = 0;
   pendingActiveWatchSeconds = 0;
   pendingPassiveWatchSeconds = 0;
   statsFlushTimer = null;
 
-  if (shorts === 0 && fakeComments === 0 && activeWatchSeconds === 0 && passiveWatchSeconds === 0) {
+  if (
+    shorts === 0 &&
+    shortVideos === 0 &&
+    fakeComments === 0 &&
+    activeWatchSeconds === 0 &&
+    passiveWatchSeconds === 0
+  ) {
     return;
   }
 
@@ -191,6 +231,8 @@ function flushStatsUpdate() {
 
     stats.shorts.total += shorts;
     stats.shorts.today += shorts;
+    stats.shortVideos.total += shortVideos;
+    stats.shortVideos.today += shortVideos;
     stats.fakeComments.total += fakeComments;
     stats.fakeComments.today += fakeComments;
     stats.watchTime.total.activeSeconds += activeWatchSeconds;
@@ -261,6 +303,76 @@ function hideShortsSurfaces() {
 
   queueStatsUpdate({
     shorts: hiddenCount
+  });
+}
+
+function parseDurationSeconds(text) {
+  const normalizedText = normalizeText(text);
+
+  if (!/^\d{1,2}(?::\d{2}){1,2}$/.test(normalizedText)) {
+    return null;
+  }
+
+  const parts = normalizedText.split(":").map(Number);
+
+  if (parts.some((part) => Number.isNaN(part))) {
+    return null;
+  }
+
+  if (parts.length === 2) {
+    const [minutes, seconds] = parts;
+    return minutes * 60 + seconds;
+  }
+
+  const [hours, minutes, seconds] = parts;
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
+function getVideoDurationSeconds(container) {
+  const durationElements = container.querySelectorAll(
+    "ytd-thumbnail-overlay-time-status-renderer, .ytd-thumbnail-overlay-time-status-renderer, .badge-shape-wiz__text"
+  );
+
+  for (const durationElement of durationElements) {
+    const durationSeconds = parseDurationSeconds(durationElement.textContent || "");
+    if (durationSeconds !== null) {
+      return durationSeconds;
+    }
+  }
+
+  return null;
+}
+
+function getVideoContainers() {
+  const containers = new Set();
+
+  for (const selector of videoContainerSelectors) {
+    for (const container of document.querySelectorAll(selector)) {
+      containers.add(container);
+    }
+  }
+
+  return containers;
+}
+
+function hideVideosShorterThanMinimum() {
+  let hiddenCount = 0;
+
+  for (const container of getVideoContainers()) {
+    if (container.classList.contains(EXTENSION_CLASS)) {
+      continue;
+    }
+
+    const durationSeconds = getVideoDurationSeconds(container);
+
+    if (durationSeconds !== null && durationSeconds < MIN_VIDEO_SECONDS) {
+      container.classList.add(EXTENSION_CLASS);
+      hiddenCount += 1;
+    }
+  }
+
+  queueStatsUpdate({
+    shortVideos: hiddenCount
   });
 }
 
@@ -428,6 +540,7 @@ function resetWatchTimer() {
 function runCleanup() {
   scheduled = false;
   hideShortsSurfaces();
+  hideVideosShorterThanMinimum();
   hideFakeProfileComments();
   recordWatchTime();
 }
