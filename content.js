@@ -32,7 +32,29 @@ const videoContainerSelectors = [
   "ytd-compact-video-renderer",
   "ytd-playlist-video-renderer",
   "ytd-reel-item-renderer",
-  "yt-lockup-view-model"
+  "ytd-rich-grid-media",
+  "yt-lockup-view-model",
+  "ytm-rich-item-renderer",
+  "ytm-video-with-context-renderer"
+];
+
+const durationBadgeSelectors = [
+  "ytd-thumbnail-overlay-time-status-renderer",
+  "yt-thumbnail-overlay-time-status-renderer",
+  ".ytd-thumbnail-overlay-time-status-renderer",
+  ".badge-shape-wiz__text",
+  ".yt-badge-shape__text",
+  ".thumbnail-overlay-badge-shape__text",
+  "ytd-thumbnail span",
+  "ytd-thumbnail div",
+  "yt-thumbnail-view-model span",
+  "yt-thumbnail-view-model div",
+  "a[href*='/watch'] span",
+  "a[href*='/watch'] div",
+  "span[aria-label*='minute']",
+  "span[aria-label*='second']",
+  "div[aria-label*='minute']",
+  "div[aria-label*='second']"
 ];
 
 function normalizeText(text) {
@@ -308,33 +330,57 @@ function hideShortsSurfaces() {
 
 function parseDurationSeconds(text) {
   const normalizedText = normalizeText(text);
+  const durationText = normalizedText.match(/\b\d{1,2}(?::\d{2}){1,2}\b/)?.[0] || "";
 
-  if (!/^\d{1,2}(?::\d{2}){1,2}$/.test(normalizedText)) {
+  if (durationText) {
+    const parts = durationText.split(":").map(Number);
+
+    if (parts.some((part) => Number.isNaN(part))) {
+      return null;
+    }
+
+    if (parts.length === 2) {
+      const [minutes, seconds] = parts;
+      return minutes * 60 + seconds;
+    }
+
+    const [hours, minutes, seconds] = parts;
+    return hours * 3600 + minutes * 60 + seconds;
+  }
+
+  const hours = Number(normalizedText.match(/(\d+)\s*(hour|hours|stunde|stunden)/i)?.[1] || 0);
+  const minutes = Number(normalizedText.match(/(\d+)\s*(minute|minutes|minuten)/i)?.[1] || 0);
+  const seconds = Number(normalizedText.match(/(\d+)\s*(second|seconds|sekunde|sekunden)/i)?.[1] || 0);
+
+  if (hours === 0 && minutes === 0 && seconds === 0) {
     return null;
   }
 
-  const parts = normalizedText.split(":").map(Number);
-
-  if (parts.some((part) => Number.isNaN(part))) {
-    return null;
-  }
-
-  if (parts.length === 2) {
-    const [minutes, seconds] = parts;
-    return minutes * 60 + seconds;
-  }
-
-  const [hours, minutes, seconds] = parts;
   return hours * 3600 + minutes * 60 + seconds;
 }
 
+function getDurationSecondsFromElement(element) {
+  const durationSources = [
+    element.textContent || "",
+    element.getAttribute("aria-label") || "",
+    element.getAttribute("title") || ""
+  ];
+
+  for (const durationSource of durationSources) {
+    const durationSeconds = parseDurationSeconds(durationSource);
+    if (durationSeconds !== null) {
+      return durationSeconds;
+    }
+  }
+
+  return null;
+}
+
 function getVideoDurationSeconds(container) {
-  const durationElements = container.querySelectorAll(
-    "ytd-thumbnail-overlay-time-status-renderer, .ytd-thumbnail-overlay-time-status-renderer, .badge-shape-wiz__text"
-  );
+  const durationElements = container.querySelectorAll(durationBadgeSelectors.join(","));
 
   for (const durationElement of durationElements) {
-    const durationSeconds = parseDurationSeconds(durationElement.textContent || "");
+    const durationSeconds = getDurationSecondsFromElement(durationElement);
     if (durationSeconds !== null) {
       return durationSeconds;
     }
@@ -355,10 +401,74 @@ function getVideoContainers() {
   return containers;
 }
 
+function isTooLargeForVideoCard(element) {
+  const rect = element.getBoundingClientRect();
+  return rect.width > 900 || rect.height > 700;
+}
+
+function looksLikeVideoCard(element) {
+  const rect = element.getBoundingClientRect();
+
+  return (
+    rect.width >= 120 &&
+    rect.height >= 90 &&
+    !isTooLargeForVideoCard(element) &&
+    Boolean(element.querySelector("a[href*='/watch']"))
+  );
+}
+
+function shouldStopCardSearch(element) {
+  return (
+    element === document.body ||
+    element === document.documentElement ||
+    element.matches("ytd-app, ytd-page-manager, ytd-browse, ytd-rich-grid-renderer, ytd-section-list-renderer, #contents")
+  );
+}
+
+function getVideoCardFromDurationBadge(durationBadge) {
+  const knownContainer = getClosestContainer(durationBadge, videoContainerSelectors);
+  if (knownContainer) {
+    return knownContainer;
+  }
+
+  let candidate = null;
+  let ancestor = durationBadge.parentElement;
+
+  while (ancestor && !shouldStopCardSearch(ancestor)) {
+    if (looksLikeVideoCard(ancestor)) {
+      candidate = ancestor;
+    }
+
+    ancestor = ancestor.parentElement;
+  }
+
+  return candidate;
+}
+
+function getVideoContainersFromDurationBadges() {
+  const containers = new Set();
+  const durationBadges = document.querySelectorAll(durationBadgeSelectors.join(","));
+
+  for (const durationBadge of durationBadges) {
+    const durationSeconds = getDurationSecondsFromElement(durationBadge);
+    if (durationSeconds === null || durationSeconds >= MIN_VIDEO_SECONDS) {
+      continue;
+    }
+
+    const container = getVideoCardFromDurationBadge(durationBadge);
+    if (container) {
+      containers.add(container);
+    }
+  }
+
+  return containers;
+}
+
 function hideVideosShorterThanMinimum() {
   let hiddenCount = 0;
+  const containers = new Set([...getVideoContainers(), ...getVideoContainersFromDurationBadges()]);
 
-  for (const container of getVideoContainers()) {
+  for (const container of containers) {
     if (container.classList.contains(EXTENSION_CLASS)) {
       continue;
     }
