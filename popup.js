@@ -1,4 +1,5 @@
 const STATS_KEY = "ytCleanerStats";
+const SETTINGS_KEY = "ytCleanerSettings";
 
 function getTodayKey() {
   return new Date().toLocaleDateString("en-CA");
@@ -81,6 +82,14 @@ function createEmptyStats() {
   };
 }
 
+function createDefaultFilterSettings() {
+  return {
+    fakeComments: true,
+    shorts: true,
+    shortVideos: true
+  };
+}
+
 function normalizeStats(stats) {
   const emptyStats = createEmptyStats();
   const nextStats = {
@@ -131,6 +140,13 @@ function normalizeStats(stats) {
   return nextStats;
 }
 
+function normalizeFilterSettings(settings) {
+  return {
+    ...createDefaultFilterSettings(),
+    ...settings
+  };
+}
+
 function formatNumber(value) {
   return new Intl.NumberFormat().format(value);
 }
@@ -165,21 +181,60 @@ function renderStats(stats) {
   setText("date-label", `Today: ${stats.todayKey}`);
 }
 
-chrome.storage.local.get(STATS_KEY, (stored) => {
+function renderFilterSettings(settings) {
+  document.getElementById("filter-fake-comments").checked = settings.fakeComments;
+  document.getElementById("filter-shorts").checked = settings.shorts;
+  document.getElementById("filter-short-videos").checked = settings.shortVideos;
+}
+
+function getFilterSettingsFromInputs() {
+  return {
+    fakeComments: document.getElementById("filter-fake-comments").checked,
+    shorts: document.getElementById("filter-shorts").checked,
+    shortVideos: document.getElementById("filter-short-videos").checked
+  };
+}
+
+function saveFilterSettings() {
+  chrome.storage.local.set({
+    [SETTINGS_KEY]: getFilterSettingsFromInputs()
+  });
+}
+
+for (const input of document.querySelectorAll("[id^='filter-']")) {
+  input.addEventListener("change", saveFilterSettings);
+}
+
+chrome.storage.local.get([STATS_KEY, SETTINGS_KEY], (stored) => {
   const stats = normalizeStats(stored[STATS_KEY]);
+  const filterSettings = normalizeFilterSettings(stored[SETTINGS_KEY]);
+
   renderStats(stats);
+  renderFilterSettings(filterSettings);
 
   if (stored[STATS_KEY]?.todayKey !== stats.todayKey) {
     chrome.storage.local.set({
       [STATS_KEY]: stats
     });
   }
+
+  if (!stored[SETTINGS_KEY]) {
+    chrome.storage.local.set({
+      [SETTINGS_KEY]: filterSettings
+    });
+  }
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== "local" || !changes[STATS_KEY]) {
+  if (areaName !== "local") {
     return;
   }
 
-  renderStats(normalizeStats(changes[STATS_KEY].newValue));
+  if (changes[STATS_KEY]) {
+    renderStats(normalizeStats(changes[STATS_KEY].newValue));
+  }
+
+  if (changes[SETTINGS_KEY]) {
+    renderFilterSettings(normalizeFilterSettings(changes[SETTINGS_KEY].newValue));
+  }
 });

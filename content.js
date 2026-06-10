@@ -2,9 +2,12 @@ const EXTENSION_CLASS = "yt-cleaner-hidden";
 const COUNTER_ID = "yt-cleaner-fake-comment-counter";
 const FOUR_DIGIT_HANDLE_PATTERN = /^@.+\d{4}$/;
 const STATS_KEY = "ytCleanerStats";
+const SETTINGS_KEY = "ytCleanerSettings";
 const MIN_VIDEO_SECONDS = 15 * 60;
 
 let scheduled = false;
+let filterSettingsLoaded = false;
+let filterSettings = createDefaultFilterSettings();
 let pendingShortsCount = 0;
 let pendingShortVideosCount = 0;
 let pendingFakeCommentCount = 0;
@@ -57,8 +60,91 @@ const durationBadgeSelectors = [
   "div[aria-label*='second']"
 ];
 
+const watchVideoSurfaceSelectors = [
+  "ytd-watch-flexy",
+  "ytd-watch-flexy #primary",
+  "ytd-watch-flexy #player",
+  "ytd-watch-flexy #movie_player",
+  "ytd-watch-flexy .html5-video-player",
+  "video.html5-main-video"
+];
+
+const watchVideoFilterExclusionSelectors = [
+  "ytd-watch-flexy #primary",
+  "ytd-watch-flexy #player",
+  "ytd-watch-flexy #movie_player",
+  "ytd-watch-flexy .html5-video-player",
+  "video.html5-main-video"
+];
+
+const filterHiddenClasses = {
+  fakeComments: "yt-cleaner-hidden-fake-comments",
+  shorts: "yt-cleaner-hidden-shorts",
+  shortVideos: "yt-cleaner-hidden-short-videos"
+};
+
 function normalizeText(text) {
   return text.replace(/\s+/g, " ").trim();
+}
+
+function isWatchPage() {
+  return window.location.pathname.startsWith("/watch");
+}
+
+function createDefaultFilterSettings() {
+  return {
+    fakeComments: true,
+    shorts: true,
+    shortVideos: true
+  };
+}
+
+function normalizeFilterSettings(settings) {
+  return {
+    ...createDefaultFilterSettings(),
+    ...settings
+  };
+}
+
+function getFilterHiddenClassNames() {
+  return Object.values(filterHiddenClasses);
+}
+
+function syncHiddenClass(element) {
+  const shouldHide = getFilterHiddenClassNames().some((className) =>
+    element.classList.contains(className)
+  );
+
+  element.classList.toggle(EXTENSION_CLASS, shouldHide);
+}
+
+function hideElementForFilter(element, filterName) {
+  const filterClass = filterHiddenClasses[filterName];
+  const wasHiddenForFilter = element.classList.contains(filterClass);
+
+  element.classList.add(filterClass);
+  syncHiddenClass(element);
+
+  return !wasHiddenForFilter;
+}
+
+function showElementForFilter(element, filterName) {
+  element.classList.remove(filterHiddenClasses[filterName]);
+  syncHiddenClass(element);
+}
+
+function showElementsForFilter(filterName) {
+  const filterClass = filterHiddenClasses[filterName];
+
+  for (const element of document.querySelectorAll(`.${filterClass}`)) {
+    showElementForFilter(element, filterName);
+  }
+}
+
+function clearLegacyHiddenElements() {
+  for (const element of document.querySelectorAll(`.${EXTENSION_CLASS}`)) {
+    syncHiddenClass(element);
+  }
 }
 
 function getTodayKey() {
@@ -292,6 +378,50 @@ function getClosestContainer(element, selectors) {
   return null;
 }
 
+function getCurrentVideo() {
+  return document.querySelector("video.html5-main-video") || document.querySelector("video");
+}
+
+function isInsideCurrentWatchVideoSurface(element) {
+  if (!isWatchPage()) {
+    return false;
+  }
+
+  const watchVideoFilterExclusionSelector = watchVideoFilterExclusionSelectors.join(",");
+  if (element.closest(watchVideoFilterExclusionSelector)) {
+    return true;
+  }
+
+  const video = getCurrentVideo();
+  return Boolean(video && (element === video || element.contains(video) || video.contains(element)));
+}
+
+function restoreCurrentWatchVideoSurface() {
+  if (!isWatchPage()) {
+    return;
+  }
+
+  const surfaces = new Set();
+  for (const surface of document.querySelectorAll(watchVideoSurfaceSelectors.join(","))) {
+    surfaces.add(surface);
+  }
+
+  let ancestor = getCurrentVideo();
+  while (ancestor && ancestor !== document.body && ancestor !== document.documentElement) {
+    surfaces.add(ancestor);
+
+    if (ancestor.matches("ytd-app, ytd-page-manager")) {
+      break;
+    }
+
+    ancestor = ancestor.parentElement;
+  }
+
+  for (const surface of surfaces) {
+    surface.classList.remove(EXTENSION_CLASS, ...getFilterHiddenClassNames());
+  }
+}
+
 function hasShortsLabel(element) {
   const visibleText = normalizeText(element.textContent || "").toLowerCase();
   return visibleText === "shorts" || visibleText.startsWith("shorts ");
@@ -303,8 +433,11 @@ function hideShortsSurfaces() {
 
   for (const link of shortsLinks) {
     const container = getClosestContainer(link, shortsContainerSelectors);
-    if (container && !container.classList.contains(EXTENSION_CLASS)) {
-      container.classList.add(EXTENSION_CLASS);
+    if (
+      container &&
+      !isInsideCurrentWatchVideoSurface(container) &&
+      hideElementForFilter(container, "shorts")
+    ) {
       hiddenCount += 1;
     }
   }
@@ -315,10 +448,9 @@ function hideShortsSurfaces() {
 
   for (const shelf of possibleShortsShelves) {
     if (
-      !shelf.classList.contains(EXTENSION_CLASS) &&
-      (hasShortsLabel(shelf) || shelf.querySelector('a[href*="/shorts"]'))
+      (hasShortsLabel(shelf) || shelf.querySelector('a[href*="/shorts"]')) &&
+      hideElementForFilter(shelf, "shorts")
     ) {
-      shelf.classList.add(EXTENSION_CLASS);
       hiddenCount += 1;
     }
   }
@@ -450,6 +582,10 @@ function getVideoContainersFromDurationBadges() {
   const durationBadges = document.querySelectorAll(durationBadgeSelectors.join(","));
 
   for (const durationBadge of durationBadges) {
+    if (isInsideCurrentWatchVideoSurface(durationBadge)) {
+      continue;
+    }
+
     const durationSeconds = getDurationSecondsFromElement(durationBadge);
     if (durationSeconds === null || durationSeconds >= MIN_VIDEO_SECONDS) {
       continue;
@@ -469,15 +605,20 @@ function hideVideosShorterThanMinimum() {
   const containers = new Set([...getVideoContainers(), ...getVideoContainersFromDurationBadges()]);
 
   for (const container of containers) {
-    if (container.classList.contains(EXTENSION_CLASS)) {
+    if (container.classList.contains(filterHiddenClasses.shortVideos)) {
+      continue;
+    }
+
+    if (isInsideCurrentWatchVideoSurface(container)) {
       continue;
     }
 
     const durationSeconds = getVideoDurationSeconds(container);
 
     if (durationSeconds !== null && durationSeconds < MIN_VIDEO_SECONDS) {
-      container.classList.add(EXTENSION_CLASS);
-      hiddenCount += 1;
+      if (hideElementForFilter(container, "shortVideos")) {
+        hiddenCount += 1;
+      }
     }
   }
 
@@ -554,7 +695,7 @@ function updateCounter(hiddenCount) {
   }
 
   const message = `${hiddenCount} fake profile comment${hiddenCount === 1 ? "" : "s"} hidden`;
-  const hidden = !window.location.pathname.startsWith("/watch");
+  const hidden = !isWatchPage() || !filterSettings.fakeComments;
 
   if (counter.textContent !== message) {
     counter.textContent = message;
@@ -565,20 +706,25 @@ function updateCounter(hiddenCount) {
   }
 }
 
+function hideExistingCounter() {
+  const counter = document.getElementById(COUNTER_ID);
+  if (counter) {
+    counter.hidden = true;
+  }
+}
+
 function hideFakeProfileComments() {
   let currentHiddenCount = 0;
   let newlyHiddenCount = 0;
 
   for (const comment of getCommentElements()) {
     if (isFakeProfileComment(comment)) {
-      if (!comment.classList.contains(EXTENSION_CLASS)) {
+      if (hideElementForFilter(comment, "fakeComments")) {
         newlyHiddenCount += 1;
       }
-
-      comment.classList.add(EXTENSION_CLASS);
       currentHiddenCount += 1;
     } else {
-      comment.classList.remove(EXTENSION_CLASS);
+      showElementForFilter(comment, "fakeComments");
     }
   }
 
@@ -586,10 +732,6 @@ function hideFakeProfileComments() {
     fakeComments: newlyHiddenCount
   });
   updateCounter(currentHiddenCount);
-}
-
-function getCurrentVideo() {
-  return document.querySelector("video.html5-main-video") || document.querySelector("video");
 }
 
 function getVideoKey(video) {
@@ -602,7 +744,7 @@ function isVideoPlaying(video) {
 
 function shouldTrackWatchTime(video) {
   return (
-    window.location.pathname.startsWith("/watch") &&
+    isWatchPage() &&
     !document.querySelector(".ad-showing") &&
     isVideoPlaying(video)
   );
@@ -647,11 +789,47 @@ function resetWatchTimer() {
   lastWatchSnapshot = createWatchSnapshot(getCurrentVideo());
 }
 
+function applyDisabledFilters() {
+  if (!filterSettings.shorts) {
+    showElementsForFilter("shorts");
+  }
+
+  if (!filterSettings.shortVideos) {
+    showElementsForFilter("shortVideos");
+  }
+
+  if (!filterSettings.fakeComments) {
+    showElementsForFilter("fakeComments");
+    hideExistingCounter();
+  }
+}
+
 function runCleanup() {
   scheduled = false;
-  hideShortsSurfaces();
-  hideVideosShorterThanMinimum();
-  hideFakeProfileComments();
+
+  if (!filterSettingsLoaded) {
+    recordWatchTime();
+    return;
+  }
+
+  clearLegacyHiddenElements();
+  restoreCurrentWatchVideoSurface();
+  applyDisabledFilters();
+
+  if (filterSettings.shorts) {
+    hideShortsSurfaces();
+  }
+
+  if (filterSettings.shortVideos) {
+    hideVideosShorterThanMinimum();
+  }
+
+  restoreCurrentWatchVideoSurface();
+
+  if (filterSettings.fakeComments) {
+    hideFakeProfileComments();
+  }
+
   recordWatchTime();
 }
 
@@ -683,4 +861,31 @@ document.addEventListener("visibilitychange", resetWatchTimer);
 
 window.setInterval(recordWatchTime, 1000);
 
-scheduleCleanup();
+function loadFilterSettings() {
+  if (typeof chrome === "undefined" || !chrome.storage?.local) {
+    filterSettings = createDefaultFilterSettings();
+    filterSettingsLoaded = true;
+    scheduleCleanup();
+    return;
+  }
+
+  chrome.storage.local.get(SETTINGS_KEY, (stored) => {
+    filterSettings = normalizeFilterSettings(stored[SETTINGS_KEY]);
+    filterSettingsLoaded = true;
+    scheduleCleanup();
+  });
+}
+
+if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local" || !changes[SETTINGS_KEY]) {
+      return;
+    }
+
+    filterSettings = normalizeFilterSettings(changes[SETTINGS_KEY].newValue);
+    filterSettingsLoaded = true;
+    scheduleCleanup();
+  });
+}
+
+loadFilterSettings();

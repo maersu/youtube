@@ -70,6 +70,26 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+.toggle-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+  color: #d6d6d6;
+  font-size: 13px;
+  line-height: 24px;
+}
+
+.toggle-row + .toggle-row {
+  margin-top: 6px;
+}
+
+.toggle-row input {
+  width: 18px;
+  height: 18px;
+  accent-color: #ff6b6b;
+}
+
 .watch-header,
 .watch-row {
   display: grid;
