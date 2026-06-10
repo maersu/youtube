@@ -16,24 +16,14 @@
     </header>
 
     <main>
-      <section class="stat-card" aria-labelledby="filters-title">
-        <h2 id="filters-title">Filters</h2>
-        <label class="toggle-row">
-          <span>Fake comments</span>
-          <input type="checkbox" id="filter-fake-comments" checked>
-        </label>
-        <label class="toggle-row">
-          <span>Shorts</span>
-          <input type="checkbox" id="filter-shorts" checked>
-        </label>
-        <label class="toggle-row">
-          <span>Short videos</span>
-          <input type="checkbox" id="filter-short-videos" checked>
-        </label>
-      </section>
-
       <section class="stat-card" aria-labelledby="shorts-title">
-        <h2 id="shorts-title">Hidden Shorts</h2>
+        <div class="card-header">
+          <h2 id="shorts-title">Hidden Shorts</h2>
+          <label class="filter-toggle">
+            <span>Filter</span>
+            <input type="checkbox" id="filter-shorts" checked>
+          </label>
+        </div>
         <div class="stat-row">
           <span>All time</span>
           <strong id="shorts-total">0</strong>
@@ -45,7 +35,13 @@
       </section>
 
       <section class="stat-card" aria-labelledby="short-videos-title">
-        <h2 id="short-videos-title">Hidden Videos Under 15 Min</h2>
+        <div class="card-header">
+          <h2 id="short-videos-title">Hidden Videos Under 15 Min</h2>
+          <label class="filter-toggle">
+            <span>Filter</span>
+            <input type="checkbox" id="filter-short-videos" checked>
+          </label>
+        </div>
         <div class="stat-row">
           <span>All time</span>
           <strong id="short-videos-total">0</strong>
@@ -57,7 +53,13 @@
       </section>
 
       <section class="stat-card" aria-labelledby="comments-title">
-        <h2 id="comments-title">Hidden Fake Comments</h2>
+        <div class="card-header">
+          <h2 id="comments-title">Hidden Fake Comments</h2>
+          <label class="filter-toggle">
+            <span>Filter</span>
+            <input type="checkbox" id="filter-fake-comments" checked>
+          </label>
+        </div>
         <div class="stat-row">
           <span>All time</span>
           <strong id="comments-total">0</strong>

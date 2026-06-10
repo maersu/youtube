@@ -49,10 +49,17 @@ main {
 }
 
 .stat-card h2 {
-  margin-bottom: 10px;
   color: #ff6b6b;
   font-size: 13px;
   line-height: 18px;
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 10px;
 }
 
 .stat-row {
@@ -70,21 +77,16 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
-.toggle-row {
+.filter-toggle {
   display: flex;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
   align-items: center;
-  color: #d6d6d6;
-  font-size: 13px;
-  line-height: 24px;
+  color: #aaa;
+  font-size: 12px;
+  line-height: 18px;
 }
 
-.toggle-row + .toggle-row {
-  margin-top: 6px;
-}
-
-.toggle-row input {
+.filter-toggle input {
   width: 18px;
   height: 18px;
   accent-color: #ff6b6b;
